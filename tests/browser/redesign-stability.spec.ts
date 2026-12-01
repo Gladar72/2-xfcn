@@ -510,6 +510,24 @@ test("share preview shows the same generated artwork that is handed off to Insta
   await expect(page.getByAltText("Сторис для Instagram")).toHaveAttribute("src", preview + "&ig=1");
 });
 
+test("iPhone Telegram offers the App Store instead of a home screen shortcut", async ({ page }) => {
+  await fixture(page);
+  await page.route("https://telegram.org/js/**", r => r.fulfill({ contentType: "application/javascript", body: "" }));
+  await page.goto("/feed");
+  await expect(page.locator('[data-id="home"] .k-mt').first()).toBeVisible();
+  await page.evaluate(() => {
+    window.Telegram = { WebApp: {
+      initData: "test", platform: "ios", ready() {}, expand() {},
+      openLink(url: string) { localStorage.setItem("test_store_url", url); },
+    } as unknown as NonNullable<typeof window.Telegram>["WebApp"] };
+  });
+  const offer = page.getByRole("dialog", { name: "Приложение «Место»" });
+  await expect(offer).toBeVisible({ timeout: 8000 });
+  await offer.getByRole("button", { name: "Скачать в App Store" }).tap();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("test_store_url")))
+    .toBe("https://apps.apple.com/ru/app/id6833348222");
+});
+
 for (const status of ["missed", "silent", "added", "unsupported"] as const) {
   test(`home screen offer handles delayed Telegram SDK and ${status} status`, async ({ page }) => {
     await fixture(page);
@@ -521,7 +539,7 @@ for (const status of ["missed", "silent", "added", "unsupported"] as const) {
       localStorage.setItem("mesto_launches", "3");
       const listeners = new Map<string, () => void>();
       window.Telegram = { WebApp: {
-        initData: "test", platform: "ios", ready() {}, expand() {}, isVersionAtLeast: () => true,
+        initData: "test", platform: "android", ready() {}, expand() {}, isVersionAtLeast: () => true,
         addToHomeScreen() { listeners.get("homeScreenAdded")?.(); },
         checkHomeScreenStatus(cb: (s: string) => void) { if (status !== "silent") cb(status); },
         onEvent(name: string, cb: () => void) { listeners.set(name, cb); }, offEvent(name: string) { listeners.delete(name); },
