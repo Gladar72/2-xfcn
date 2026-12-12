@@ -1,0 +1,21 @@
+==> code at 95a3653 Сохранить отдельный HTTPS-маршрут для TestFlight (#55)
+.env: 33 keys
+проверка жизни приложения: 200/200
+время: 2026-12-12T08:25:07Z
+BAD Бот не отвечает — не работает прокладка Telegram через Vercel
+OK Сайт mesto-go.ru открывается
+OK База отвечает
+OK Все контейнеры запущены
+OK Диск: занято 8%
+OK Память: занято 31%
+OK SSL ещё 34 дн.
+OK Копия базы: 8 ч. назад, 2.3M
+OK Фоновые задачи: сбоев за сутки — 0
+OK /: 49 мс (код 200)
+OK /feed: 44 мс (код 200)
+OK /api/categories: 33 мс (код 200)
+OK Ошибок в логах за час: 3
+--- нагрузка: 0.02 0.05 0.07, приложение: 414 МБ
+--- ошибки приложения за час (обезличено, по типам)
+      3 subscription expired notice failed FetchError: invalid json response body at https://tg.mesto-go.ru/api/telegram/relay/bot<token>/sendMessage reason: Unexpected token <…>, "Payme
+--- фоновые задачи: сбои за час
