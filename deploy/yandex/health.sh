@@ -8,6 +8,12 @@
 set -uo pipefail
 ENV=/opt/mesto/.env
 MODE="${1:-}"
+# Used only over SSH, with stdout piped directly to the private sender.
+if [ "$MODE" = "--render-evening" ]; then
+  MODE=--evening
+  exec 3>&1
+  exec >/dev/null
+fi
 envget() { grep -E "^$1=" "$ENV" | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//'; }
 
 TOKEN=$(envget TELEGRAM_BOT_TOKEN)
@@ -252,6 +258,13 @@ fi
     echo "Ошибок в логах сайта за сутки: ${errs:-?}, задержек Telegram: ${tgto:-?}"
   fi
 } >"$report_file"
+
+if [ "${1:-}" = "--render-evening" ]; then
+  [[ "$ADMINS" =~ ^[1-9][0-9]*$ && "$ADMINS" = "${EXPECTED_ADMIN:-}" ]] || exit 1
+  [ -n "$STATS" ] && [ -n "$WORK" ] || exit 1
+  cat "$report_file" >&3
+  exit $?
+fi
 
 if [ "$MODE" = "--evening" ]; then
   [ -n "$TOKEN" ] && [[ "$ADMINS" =~ ^[1-9][0-9]*$ ]] || { echo "Не задан единственный личный получатель"; exit 1; }

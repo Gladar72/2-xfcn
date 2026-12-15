@@ -3,12 +3,18 @@ on:
   schedule:
     - cron: '55 16 * * *'  # 21:55 в Тюмени
   workflow_dispatch:
+    inputs:
+      deliver_today:
+        description: "Доставить реальную сводку за сегодня единственному администратору"
+        type: boolean
+        default: false
   push:
-    branches: [report/apple-first-downloads]
+    branches: [report/apple-first-downloads, ops/personal-daily-telegram]
     paths:
       - .github/workflows/evening-report.yml
       - .github/scripts/asc_downloads.py
       - deploy/yandex/health.sh
+      - .github/scripts/private_report.py
 
 permissions:
   contents: read
@@ -29,7 +35,13 @@ jobs:
       - name: Проверить скрипты
         run: |
           bash -n deploy/yandex/health.sh
-          python -m py_compile .github/scripts/asc_downloads.py
+          python -m py_compile .github/scripts/asc_downloads.py .github/scripts/private_report.py
+      - name: Проверить доступ бота к личному чату без отправки
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.deliver_today)
+        env:
+          BOT_TOKEN: ${{ secrets.YC_BOT_TOKEN }}
+          ADMIN_ID: ${{ vars.YC_ADMIN_IDS }}
+        run: python .github/scripts/private_report.py check
       - id: apple
         name: Прочитать первые скачивания МЕСТО
         env:
@@ -40,8 +52,13 @@ jobs:
           python -m pip install -q 'PyJWT[crypto]>=2.8,<3'
           python .github/scripts/asc_downloads.py > "$RUNNER_TEMP/mesto-downloads"
       - name: Личная сводка штатного бота
-        if: always() && !cancelled() && github.event_name == 'schedule' && github.run_attempt == '1'
+        if: >-
+          always() && !cancelled() && github.ref == 'refs/heads/main' &&
+          github.run_attempt == '1' && (github.event_name == 'schedule' ||
+          (github.event_name == 'workflow_dispatch' && inputs.deliver_today))
         env:
+          BOT_TOKEN: ${{ secrets.YC_BOT_TOKEN }}
+          ADMIN_ID: ${{ vars.YC_ADMIN_IDS }}
           HOST: ${{ secrets.YC_HOST }}
           DEPLOY_KEY: ${{ secrets.YC_SSH_KEY }}
         run: |
@@ -51,8 +68,18 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
           ssh-keyscan -T 15 -H "$HOST" >> ~/.ssh/known_hosts
           if [ ! -s "$RUNNER_TEMP/mesto-downloads" ]; then printf "%s\n" "📲 App Store · данные Apple временно недоступны" > "$RUNNER_TEMP/mesto-downloads"; fi
-          { cat "$RUNNER_TEMP/mesto-downloads"; cat deploy/yandex/health.sh; } |
-            ssh -o BatchMode=yes deploy@"$HOST" 'IFS= read -r MESTO_DOWNLOADS_LINE && export MESTO_DOWNLOADS_LINE && bash -s -- --evening'
+          umask 077
+          report=$(mktemp)
+          trap 'rm -f "$report"' EXIT
+          python .github/scripts/private_report.py check
+          day=$(TZ=Asia/Yekaterinburg date +%F)
+          { printf '%s\n' "$ADMIN_ID"; head -n1 "$RUNNER_TEMP/mesto-downloads"; cat deploy/yandex/health.sh; } |
+            ssh -o BatchMode=yes deploy@"$HOST" 'IFS= read -r EXPECTED_ADMIN && IFS= read -r MESTO_DOWNLOADS_LINE && export EXPECTED_ADMIN MESTO_DOWNLOADS_LINE && bash -s -- --render-evening' > "$report"
+          # A run with a lost Telegram response must never send again automatically.
+          lock=$(ssh -o BatchMode=yes deploy@"$HOST" "set -e; umask 077; mkdir -p /opt/mesto/report-days; cd /opt/mesto/report-days; if mkdir '$day' 2>/dev/null; then echo acquired; else test -d '$day'; echo reserved; fi")
+          if [ "$lock" = reserved ]; then echo "Сводка за эту дату уже запускалась. Дубликат пропущен."; exit 0; fi
+          test "$lock" = acquired
+          python .github/scripts/private_report.py send "$day" < "$report"
       - name: Итог без показателей аудитории
         if: always()
         env:
