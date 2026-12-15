@@ -9,7 +9,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [report/apple-first-downloads, ops/personal-daily-telegram]
+    branches: [ops/personal-report-2026-12-15]
     paths:
       - .github/workflows/evening-report.yml
       - .github/scripts/asc_downloads.py
@@ -53,9 +53,8 @@ jobs:
           python .github/scripts/asc_downloads.py > "$RUNNER_TEMP/mesto-downloads"
       - name: Личная сводка штатного бота
         if: >-
-          always() && !cancelled() && github.ref == 'refs/heads/main' &&
-          github.run_attempt == '1' && (github.event_name == 'schedule' ||
-          (github.event_name == 'workflow_dispatch' && inputs.deliver_today))
+          success() && github.ref == 'refs/heads/ops/personal-report-2026-12-15' &&
+          github.run_attempt == '1' && github.event_name == 'push'
         env:
           BOT_TOKEN: ${{ secrets.YC_BOT_TOKEN }}
           ADMIN_ID: ${{ vars.YC_ADMIN_IDS }}
@@ -73,6 +72,7 @@ jobs:
           trap 'rm -f "$report"' EXIT
           python .github/scripts/private_report.py check
           day=$(TZ=Asia/Yekaterinburg date +%F)
+          test "$day" = "2026-12-15"
           { printf '%s\n' "$ADMIN_ID"; head -n1 "$RUNNER_TEMP/mesto-downloads"; cat deploy/yandex/health.sh; } |
             ssh -o BatchMode=yes deploy@"$HOST" 'IFS= read -r EXPECTED_ADMIN && IFS= read -r MESTO_DOWNLOADS_LINE && export EXPECTED_ADMIN MESTO_DOWNLOADS_LINE && bash -s -- --render-evening' > "$report"
           # A run with a lost Telegram response must never send again automatically.
