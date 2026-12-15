@@ -10,6 +10,7 @@
 Порядок: значения по умолчанию < уже сохранённый .env < inputs.env (непустые значения).
 Запуск: python3 make-env.py /opt/mesto/.env /opt/mesto/inputs.env
 """
+from pathlib import Path
 import base64, hashlib, hmac, json, os, secrets, string, sys, time
 
 env_path, inputs_path = sys.argv[1], sys.argv[2]
@@ -34,7 +35,7 @@ def read(path):
     out = {}
     if not os.path.exists(path):
         return out
-    for line in open(path, encoding="utf-8"):
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -67,7 +68,16 @@ env.update(read(env_path))
 # Старый адрес прокладки (*.vercel.app) из России недоступен — переводим на новый.
 if env.get("TELEGRAM_API_ROOT", "").startswith("https://2-xfcn.vercel.app"):
     env["TELEGRAM_API_ROOT"] = DEFAULTS["TELEGRAM_API_ROOT"]
+# Preserve an explicitly verified direct route across refreshes with stale relay inputs.
+direct = (env.get("TELEGRAM_API_ROOT") == "https://api.telegram.org" and
+          env.get("TELEGRAM_WEBHOOK_URL") == "https://mesto-go.ru/api/telegram/webhook")
+legacy = {
+    "TELEGRAM_API_ROOT": ("https://tg.mesto-go.ru/api/telegram/relay", "https://2-xfcn.vercel.app/api/telegram/relay"),
+    "TELEGRAM_WEBHOOK_URL": ("https://tg.mesto-go.ru/api/telegram/webhook", "https://2-xfcn.vercel.app/api/telegram/webhook"),
+}
 for k, v in read(inputs_path).items():
+    if direct and v.rstrip("/") in legacy.get(k, ()):
+        continue
     if v:
         env[k] = v
 

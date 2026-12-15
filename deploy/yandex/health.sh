@@ -75,7 +75,7 @@ restarting=$(sudo docker ps --format '{{.Names}} {{.Status}}' | grep -i restarti
 if [ -n "$TOKEN" ]; then
   me=$(curl -sS -m 20 "$ROOT_API/bot$TOKEN/getMe" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("ok"))' 2>/dev/null || echo False)
   if [ "$me" = True ]; then
-    OK+=("Бот отвечает (через прокладку)")
+    OK+=("Бот отвечает (Telegram API)")
     read -r pend lasterr < <(curl -sS -m 20 "$ROOT_API/bot$TOKEN/getWebhookInfo" 2>/dev/null | python3 -c '
 import json,sys,time
 r=json.load(sys.stdin)["result"]
@@ -84,7 +84,7 @@ print(r.get("pending_update_count",0), "1" if r.get("last_error_message") and ag
     if [ "$pend" != "?" ] && [ "$pend" -gt 50 ] 2>/dev/null; then BAD+=("Вебхук: в очереди $pend необработанных сообщений"); fi
     [ "$lasterr" = 1 ] && WARN+=("Вебхук: были ошибки доставки за последний час")
   else
-    BAD+=("Бот не отвечает — не работает прокладка Telegram через Vercel")
+    BAD+=("Бот не отвечает — проверьте соединение с Telegram API")
   fi
 fi
 
