@@ -66,7 +66,12 @@ jobs:
           install -d -m 700 ~/.ssh
           printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
-          ssh-keyscan -T 15 -H "$HOST" >> ~/.ssh/known_hosts
+          for attempt in 1 2 3; do
+            if ssh-keyscan -T 20 -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null; then break; fi
+            echo "Не удалось подключиться к серверу, попытка $attempt"
+            sleep 3
+          done
+          test -s ~/.ssh/known_hosts || { echo "Сервер статистики недоступен"; exit 1; }
           if [ ! -s "$RUNNER_TEMP/mesto-downloads" ]; then printf "%s\n" "📲 App Store · данные Apple временно недоступны" > "$RUNNER_TEMP/mesto-downloads"; fi
           umask 077
           report=$(mktemp)
