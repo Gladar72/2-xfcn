@@ -9,7 +9,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [report/apple-first-downloads, ops/personal-daily-telegram]
+    branches: [report/apple-first-downloads, ops/personal-daily-telegram, ops/retry-personal-ssh]
     paths:
       - .github/workflows/evening-report.yml
       - .github/scripts/asc_downloads.py
@@ -66,7 +66,12 @@ jobs:
           install -d -m 700 ~/.ssh
           printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
-          ssh-keyscan -T 15 -H "$HOST" >> ~/.ssh/known_hosts
+          for attempt in 1 2 3; do
+            if ssh-keyscan -T 20 -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null; then break; fi
+            echo "Не удалось подключиться к серверу, попытка $attempt"
+            sleep 3
+          done
+          test -s ~/.ssh/known_hosts || { echo "Сервер статистики недоступен"; exit 1; }
           if [ ! -s "$RUNNER_TEMP/mesto-downloads" ]; then printf "%s\n" "📲 App Store · данные Apple временно недоступны" > "$RUNNER_TEMP/mesto-downloads"; fi
           umask 077
           report=$(mktemp)
@@ -74,9 +79,9 @@ jobs:
           python .github/scripts/private_report.py check
           day=$(TZ=Asia/Yekaterinburg date +%F)
           { printf '%s\n' "$ADMIN_ID"; head -n1 "$RUNNER_TEMP/mesto-downloads"; cat deploy/yandex/health.sh; } |
-            ssh -o BatchMode=yes deploy@"$HOST" 'IFS= read -r EXPECTED_ADMIN && IFS= read -r MESTO_DOWNLOADS_LINE && export EXPECTED_ADMIN MESTO_DOWNLOADS_LINE && bash -s -- --render-evening' > "$report"
+            ssh -o BatchMode=yes -o ConnectionAttempts=3 -o ConnectTimeout=20 deploy@"$HOST" 'IFS= read -r EXPECTED_ADMIN && IFS= read -r MESTO_DOWNLOADS_LINE && export EXPECTED_ADMIN MESTO_DOWNLOADS_LINE && bash -s -- --render-evening' > "$report"
           # A run with a lost Telegram response must never send again automatically.
-          lock=$(ssh -o BatchMode=yes deploy@"$HOST" "set -e; umask 077; mkdir -p /opt/mesto/report-days; cd /opt/mesto/report-days; if mkdir '$day' 2>/dev/null; then echo acquired; else test -d '$day'; echo reserved; fi")
+          lock=$(ssh -o BatchMode=yes -o ConnectionAttempts=3 -o ConnectTimeout=20 deploy@"$HOST" "set -e; umask 077; mkdir -p /opt/mesto/report-days; cd /opt/mesto/report-days; if mkdir '$day' 2>/dev/null; then echo acquired; else test -d '$day'; echo reserved; fi")
           if [ "$lock" = reserved ]; then echo "Сводка за эту дату уже запускалась. Дубликат пропущен."; exit 0; fi
           test "$lock" = acquired
           python .github/scripts/private_report.py send "$day" < "$report"
