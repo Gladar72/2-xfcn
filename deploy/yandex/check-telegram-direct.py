@@ -3,7 +3,6 @@ import json
 import subprocess
 import sys
 import time
-import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -25,26 +24,48 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def direct(method, in_app=False):
+    """Use the same curl as scheduled jobs, or the running app's own Node client."""
+    if method not in ("getMe", "getWebhookInfo", "getChatMenuButton"):
+        raise ValueError("invalid method")
+    if in_app:
+        js = """
+        (async()=>{
+          const method = process.argv[1];
+          const r = await fetch('https://api.telegram.org/bot'+process.env.TELEGRAM_BOT_TOKEN+'/'+method,
+            {redirect:'error', signal:AbortSignal.timeout(15000), method:'GET'});
+          if(!r.ok) process.exit(1);
+          process.stdout.write(JSON.stringify(await r.json()));
+        })().catch(()=>process.exit(1));
+        """
+        cmd = COMPOSE + ['exec','-T','app','node','-e',js,method]
+        data = b""
+    else:
+        token = config()["TELEGRAM_BOT_TOKEN"]
+        if not token or not all(c.isalnum() or c in '-_:' for c in token):
+            raise ValueError("token format")
+        cmd = ["curl","-q","-fsS","--max-time","15","--config","-"]
+        data = ('url = "' + API + '/bot' + token + '/' + method + '"\n').encode()
+    response = subprocess.run(cmd, input=data, capture_output=True, timeout=23)
+    if response.returncode:
+        print("direct", "app" if in_app else "curl", method, "exit", response.returncode, flush=True)
+        raise RuntimeError("API unreachable")
+    obj = json.loads(response.stdout)
+    if not obj.get("ok"):
+        raise RuntimeError("Telegram API rejected request")
+    return obj["result"]
+
+
 def read(method):
     if method not in ("getMe", "getWebhookInfo", "getChatMenuButton"):
         raise ValueError("read-only")
-    token = config()["TELEGRAM_BOT_TOKEN"]
-    op = urllib.request.build_opener(NoRedirect)
-    for attempt in range(3):
+    for attempt in range(2):
         try:
-            with op.open(f"{API}/bot{token}/{method}", timeout=12) as res:
-                data = json.load(res)
-                if data.get("ok"):
-                    return data["result"]
-        except urllib.error.HTTPError as e:
-            print("direct", method, "HTTP", e.code, flush=True)
-            if e.code < 500:
-                break
-        except Exception as e:
-            print("direct", method, type(e).__name__, flush=True)
-        if attempt < 2:
+            return direct(method)
+        except (RuntimeError, ValueError, subprocess.TimeoutExpired):
+            if attempt:
+                raise
             time.sleep(2)
-    raise RuntimeError("API unreachable")
 
 
 def container(require_direct=False):
@@ -65,6 +86,11 @@ def container(require_direct=False):
 def check(require_direct=False):
     ok = container(require_direct)
     print("container direct getMe", "OK" if ok else "FAILED", flush=True)
+    if ok:
+        app_info = direct("getWebhookInfo", in_app=True)
+        print("webhook from app", {HOOK:"direct",LEGACY:"relay","":"none"}.get(app_info["url"],"other"),
+              "pending", int(app_info["pending_update_count"]), "recent_error",
+              time.time()-app_info.get("last_error_date",0)<3600, flush=True)
     if read("getMe")["username"].lower() != "mesto_people_bot":
         raise RuntimeError("bot mismatch")
     print("host direct getMe OK", flush=True)
