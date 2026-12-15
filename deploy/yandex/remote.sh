@@ -344,6 +344,8 @@ logs() {
 # Какие ключи заданы на сервере. Значения не выводятся — только «задан/пусто».
 envcheck() {
   prepare_env
+  log "Telegram direct (read only)"
+  python3 "$APP/deploy/yandex/check-telegram-direct.py" || log "Telegram direct unavailable"
   local k v
   for k in YOOKASSA_SHOP_ID YOOKASSA_SECRET_KEY APP_URL TELEGRAM_API_ROOT CRON_ENABLED TELEGRAM_BOT_TOKEN \
     NEXT_PUBLIC_YANDEX_MAPS_API_KEY YANDEX_GEOCODER_API_KEY YANDEX_PLACES_API_KEY YANDEX_GPT_API_KEY YANDEX_FOLDER_ID OPENAI_API_KEY OPENAI_SUPPORT_MODEL OPENAI_SUPPORT_ENABLED \
